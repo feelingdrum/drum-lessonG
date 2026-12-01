@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=4, user-scalable=yes">
 <title>鼓譜練習器</title>
 <style>
 :root{
@@ -107,15 +107,17 @@ body.is-playing #coreBar{border-color:var(--acc);box-shadow:0 2px 10px rgba(217,
   height:68vh;overflow:auto;padding:8px;position:relative;-webkit-overflow-scrolling:touch
 }
 #score.touch-selecting{touch-action:none}
-.at-cursor-bar{background:rgba(217,72,15,.15)}
-.at-selection div{background:rgba(64,64,255,.16)}
-#score{position:relative}
+.at-cursor-bar{background:rgba(255,146,43,.10)}
+.at-selection div{background:rgba(255,212,59,.24) !important}
+#score{position:relative;touch-action:pan-y pinch-zoom}
 #customSelLayer{position:absolute;inset:0;pointer-events:none;z-index:2}
 .custom-sel-rect{
-  position:absolute;background:rgba(24,100,171,.18);
-  border-top:2px solid rgba(24,100,171,.55);
-  border-bottom:2px solid rgba(24,100,171,.55);
-  border-radius:3px;box-sizing:border-box;
+  position:absolute;background:rgba(255,212,59,.22);
+  border-top:2px solid rgba(217,72,15,.65);
+  border-bottom:2px solid rgba(217,72,15,.65);
+  border-left:2px solid rgba(217,72,15,.45);
+  border-right:2px solid rgba(217,72,15,.45);
+  border-radius:4px;box-sizing:border-box;
 }
 .at-cursor-beat{background:rgba(217,72,15,.85);width:3px}
 .at-highlight *{fill:#d9480f !important;stroke:#d9480f !important}
@@ -141,6 +143,12 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 #splitter:hover,#splitter.on{background:#c5bdb0}
 body.dragging{user-select:none;-webkit-user-select:none}
 
+@media (max-width:1024px) and (pointer:coarse){
+  button,select,input[type="number"]{min-height:38px}
+  #list li{padding:10px 12px;font-size:15px}
+  #coreBar{gap:10px;padding:10px 12px}
+  .core-item{font-size:14px;gap:6px}
+}
 @media (max-width:800px), (max-height:500px){
   #app{display:block}
   aside{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}
@@ -151,10 +159,10 @@ body.dragging{user-select:none;-webkit-user-select:none}
   #title{font-size:15px}
   #coreBar{padding:6px 8px;gap:6px}
   .core-item{font-size:13px}
-  #coreBar select,#coreBar button{padding:5px 7px}
+  #coreBar select,#coreBar button{padding:6px 9px}
   #advPanel{padding:6px 10px}
   .adv-body{max-height:28vh;overflow-y:auto}
-  #scoreWrap{flex:1;min-height:0;height:auto;margin-top:0;padding:4px}
+  #scoreWrap{flex:1;min-height:0;height:auto;margin-top:0;padding:4px;touch-action:pan-x pan-y pinch-zoom}
   #splitter{margin:4px 0}
 }
 @media (orientation:landscape) and (max-height:500px){
@@ -242,7 +250,6 @@ body.dragging{user-select:none;-webkit-user-select:none}
         <div class="adv-body">
           <div class="adv-row">
             <label><input type="checkbox" id="countIn"> 預備拍（1小節）</label>
-            <button type="button" id="touchSelectToggle" title="手機觸控時開啟框選模式，避免滑動頁面">📱 觸控框選：關</button>
             <button type="button" id="setLoopA" title="以目前游標所在小節作為循環起點">設起點 A</button>
             <button type="button" id="setLoopB" title="以目前游標所在小節作為循環終點並啟用循環">設終點 B</button>
             <button type="button" id="clearSel">清除選取</button>
@@ -294,8 +301,8 @@ body.dragging{user-select:none;-webkit-user-select:none}
           </div>
 
           <div id="hint">
-            <span style="float:right;color:#999;font-size:11px">介面 v7.7</span>
-            點擊樂譜可跳轉；電腦拖曳或開啟「觸控框選」後手指拖曳可選取循環小節；播放時僅保留核心四鍵以放大譜面。
+            <span style="float:right;color:#999;font-size:11px">介面 v7.8</span>
+            點擊樂譜可跳轉；滑鼠或手指拖曳可選取循環小節（兩指可縮放畫面）；播放時僅保留核心四鍵以放大譜面。
           </div>
         </div>
       </details>
@@ -371,7 +378,6 @@ function ensureAudioContext() {
   return ac;
 }
 
-// ---- 預備拍（1 小節） ----
 function cancelCountIn() {
   if (countInTimer) { clearInterval(countInTimer); countInTimer = null; }
   isCountingIn = false;
@@ -430,7 +436,6 @@ function startWithCountIn() {
   countInTimer = setInterval(runBeat, beatMs);
 }
 
-// ---- 多來源同步（支援 YT影片 + MP3檔 + 譜面鼓聲 同時發聲） ----
 const hasYtLoaded = () => Boolean(currentSongObj && ytId(currentSongObj.yt));
 const hasMp3Loaded = () => Boolean(
   audioEl &&
@@ -589,7 +594,6 @@ function scrollModeOf(v) {
   return { off: alphaTab.ScrollMode.Off, continuous: alphaTab.ScrollMode.Continuous, smooth: alphaTab.ScrollMode.Smooth }[v] ?? alphaTab.ScrollMode.Continuous;
 }
 
-// 換行控制：播放到畫面倒數第二行（b - 1）快結束時啟動平緩捲動，並在下一行開頭前完成定位
 let lastAhead = { target: -1, t: 0 };
 let scrollAnimRaf = null;
 
@@ -600,7 +604,6 @@ function smoothScrollTo(el, targetY, durationMs) {
   if (Math.abs(diff) < 3) { el.scrollTop = targetY; return; }
   const dur = Math.max(220, Math.min(950, durationMs));
   const t0 = performance.now();
-  // easeInOutSine：起步柔和、中段穩定、到位不突兀，眼睛容易跟隨
   const ease = p => -(Math.cos(Math.PI * p) - 1) / 2;
   const step = now => {
     const p = Math.min(1, (now - t0) / dur);
@@ -646,18 +649,15 @@ function aheadScroll(beat) {
     if (top >= st - 4 && bot <= st + ch + 4) { if (a < 0) a = i; b = i; }
   });
 
-  // 畫面倒數第二行（b - 1）；若畫面僅容納 1~2 行則退回目前行 a
   const trigger = a < 0 ? -1 : Math.max(a, b - 1);
   const bars = systems[idx].bars || [];
   const lb = bars.length ? bars[bars.length - 1] : null;
-  // 最後一小節過半（約第 3 拍起，52% 位置）即視為「快結束」，提前留出約 0.65~0.8 秒慢慢捲動
   const nearLineEnd = lb ? (bb.visualBounds.x >= lb.visualBounds.x + lb.visualBounds.w * 0.52) : true;
 
   const outOfView = (a < 0 || idx < a || idx > trigger);
   const triggerAtEnd = (idx === trigger && nearLineEnd);
   if (!outOfView && !triggerAtEnd) return;
 
-  // 若是在倒數第二行快結束時觸發，目標對齊目前行（讓下一行完整升進視野上方舒適區）；若已超出視野則對齊目前所在行
   const targetIdx = triggerAtEnd ? idx : idx;
   const maxScroll = Math.max(0, wrap.scrollHeight - ch);
   const target = Math.max(0, Math.min(maxScroll, off + systems[targetIdx].visualBounds.y - 8));
@@ -667,7 +667,6 @@ function aheadScroll(beat) {
   if (Math.abs(target - lastAhead.target) < 4 && now - lastAhead.t < 900) return;
   lastAhead = { target, t: now };
 
-  // 依目前行剩餘時間動態計算捲動時長（約 650ms~820ms，且保證在進入下一行前完成）
   const remMs = estimateRemainingBarMs(beat, systems[idx]);
   const scrollDur = outOfView ? 380 : Math.max(480, Math.min(820, remMs * 0.88));
   smoothScrollTo(wrap, target, scrollDur);
@@ -713,7 +712,6 @@ function applyVol() {
   } catch (e) {}
 }
 
-// ---- 循環範圍選取（支援電腦滑鼠、手機觸控框選與 A/B 小節指定） ----
 function updateLoopBadge() {
   const badge = $("#loopBadge");
   if (loopStartBar != null && loopEndBar != null) {
@@ -828,50 +826,73 @@ function findBarIndexAtScorePoint(clientX, clientY) {
 
 function setupTouchRangeSelection() {
   const scoreEl = $("#score");
-  let dragging = false, startBar = null, activePointerId = null;
-
-  const toggleBtn = $("#touchSelectToggle");
-  toggleBtn.onclick = () => {
-    touchSelectMode = !touchSelectMode;
-    toggleBtn.textContent = `📱 觸控框選：${touchSelectMode ? "開" : "關"}`;
-    toggleBtn.classList.toggle("active-tool", touchSelectMode);
-    scoreEl.classList.toggle("touch-selecting", touchSelectMode);
-    msg(touchSelectMode ? "觸控框選已開啟：請在譜面上拖曳選取循環小節" : "觸控框選已關閉，恢復正常滑動");
-  };
+  let activePointers = new Map();
+  let dragging = false, startBar = null, startX = 0, startY = 0, movedEnough = false, primaryId = null;
 
   scoreEl.addEventListener("pointerdown", e => {
-    if (!touchSelectMode || e.pointerType === "mouse") return;
+    if (e.pointerType === "mouse") return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size >= 2) {
+      dragging = false;
+      movedEnough = false;
+      startBar = null;
+      primaryId = null;
+      return;
+    }
+
     const barIdx = findBarIndexAtScorePoint(e.clientX, e.clientY);
     if (barIdx == null) return;
     dragging = true;
+    movedEnough = false;
     startBar = barIdx;
-    activePointerId = e.pointerId;
-    scoreEl.setPointerCapture(e.pointerId);
-    applyBarRange(startBar, startBar, false);
-    e.preventDefault();
-  });
+    startX = e.clientX;
+    startY = e.clientY;
+    primaryId = e.pointerId;
+  }, { passive: true });
 
   scoreEl.addEventListener("pointermove", e => {
-    if (!dragging || e.pointerId !== activePointerId) return;
+    if (e.pointerType === "mouse") return;
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activePointers.size >= 2 || !dragging || e.pointerId !== primaryId) return;
+
+    const dx = Math.abs(e.clientX - startX);
+    const dy = Math.abs(e.clientY - startY);
+    if (!movedEnough) {
+      if (dx > 14 && dx > dy * 1.15) {
+        movedEnough = true;
+        applyBarRange(startBar, startBar, false);
+      } else {
+        return;
+      }
+    }
+
     const barIdx = findBarIndexAtScorePoint(e.clientX, e.clientY);
     if (barIdx != null) applyBarRange(startBar, barIdx, false);
-    e.preventDefault();
-  });
+  }, { passive: true });
 
   const finishTouch = e => {
-    if (!dragging || (e && e.pointerId !== activePointerId)) return;
-    dragging = false;
-    activePointerId = null;
-    if (startBar != null) {
+    if (e.pointerType === "mouse") return;
+    activePointers.delete(e.pointerId);
+    if (activePointers.size >= 2) return;
+
+    if (dragging && e.pointerId === primaryId && movedEnough && startBar != null) {
       const endBar = loopEndBar ?? startBar;
       applyBarRange(startBar, endBar, true);
       msg(`已選取第 ${Math.min(startBar, endBar) + 1} ～ ${Math.max(startBar, endBar) + 1} 小節循環`);
     }
-    startBar = null;
+    if (e.pointerId === primaryId) {
+      dragging = false;
+      movedEnough = false;
+      startBar = null;
+      primaryId = null;
+    }
   };
 
-  scoreEl.addEventListener("pointerup", finishTouch);
-  scoreEl.addEventListener("pointercancel", finishTouch);
+  scoreEl.addEventListener("pointerup", finishTouch, { passive: true });
+  scoreEl.addEventListener("pointercancel", finishTouch, { passive: true });
 }
 
 $("#setLoopA").onclick = () => {
@@ -997,7 +1018,6 @@ function createApi() {
   if (api.soundFontLoad) api.soundFontLoad.on(p => msg("載入鼓聲音色 " + Math.round(p.loaded / p.total * 100) + "%"));
 }
 
-// ---- 節拍器（4分 / 8分） ----
 function click(when, accent) {
   const ctx = ensureAudioContext();
   const o = ctx.createOscillator(), g = ctx.createGain(), v = Number($("#metVol").value);
@@ -1048,338 +1068,4 @@ function initYt() {
         if (e.data === YT.PlayerState.CUED && pending) { const f = pending; pending = null; waitDuration(f, 0); }
         if (e.data === YT.PlayerState.ENDED && mode === "video") { stopTimer(); api.stop(); document.body.classList.remove("is-playing"); }
       },
-      onError: e => {
-        if (mode === "video") msg(`YouTube 無法載入 (錯誤 ${e.data})，可改切換「MP3 / WAV 音檔」或「譜面鼓聲」練習`);
-      }
-    }
-  });
-}
-window.onYouTubeIframeAPIReady = () => { createApi(); initYt(); };
-function waitDuration(f, n) { (yt.getDuration() > 0 || n > 30) ? f() : setTimeout(() => waitDuration(f, n + 1), 150); }
-
-function updateMediaUI() {
-  const ytDiv = $("#yt"), audioBox = $("#audioBox");
-  const showYt = src.yt && hasYtLoaded();
-  const showMp3 = src.mp3 && (hasMp3Loaded() || !showYt);
-  if (showYt) {
-    ytDiv.style.display = "block";
-    audioBox.classList.remove("show");
-    $("#vwrap").style.opacity = 1;
-  } else if (showMp3) {
-    ytDiv.style.display = "none";
-    audioBox.classList.add("show");
-    $("#vwrap").style.opacity = 1;
-  } else {
-    ytDiv.style.display = "block";
-    audioBox.classList.remove("show");
-    $("#vwrap").style.opacity = 0.35;
-  }
-}
-function computePrimaryMode() {
-  if (src.synth) return "synth";
-  if (src.mp3 && hasMp3Loaded()) return "audio";
-  if (src.yt && hasYtLoaded()) return "video";
-  return "synth";
-}
-
-function setSources(o, reload = true) {
-  Object.assign(src, o);
-  if (!src.yt && !src.mp3 && !src.synth) src.synth = true;
-  $("#srcYt").checked = src.yt; $("#srcMp3").checked = src.mp3; $("#srcSynth").checked = src.synth;
-  const m = computePrimaryMode();
-  const changed = m !== mode;
-  cancelCountIn();
-  stopTimer();
-  try { api.stop(); } catch (_) {}
-  try { yt.pauseVideo(); } catch (_) {}
-  try { audioEl.pause(); } catch (_) {}
-  mode = m; $("#mode").value = m;
-  updateMediaUI();
-  if (src.yt && currentSongObj && currentSongObj.yt) {
-    const id = ytId(currentSongObj.yt);
-    if (id && id !== curVideo) { curVideo = id; try { yt.cueVideoById({ videoId: id, startSeconds: offset }); } catch (_) {} }
-  }
-  if (changed) {
-    createApi();
-    if (lastGp && reload) { msg("載入中…"); $("#play").disabled = true; $("#stop").disabled = true; api.load(copyGp()); }
-  } else { applyVol(); setSpeed(curRate, true); }
-}
-
-function loadSong(s) {
-  currentSongObj = s;
-  cancelCountIn();
-  clearLoopRange();
-  msg("載入中…"); stopTimer(); try { api.stop(); } catch (e) {}
-  $("#play").disabled = true; $("#stop").disabled = true;
-  $("#title").textContent = s.title || "";
-  offset = Number(s.offset) || 0; $("#offset").value = offset;
-  lastGp = s.gp;
-
-  if (s.mp3) {
-    audioEl.src = s.mp3;
-    audioEl.load();
-    $("#audioLabel").textContent = s.mp3Name || s.title || "音檔已載入";
-  } else {
-    audioEl.removeAttribute("src");
-    audioEl.load();
-    $("#audioLabel").textContent = "MP3 / WAV 音檔播放模式";
-    $("#audioTime").textContent = "00:00 / 00:00";
-    $("#audioProgress").value = 0;
-  }
-
-  setSources({}, false);
-  updateMediaUI();
-
-  const id = ytId(s.yt), go = () => api.load(copyGp());
-  if (mode === "video" && id) {
-    const same = id === curVideo;
-    if (same) { yt.seekTo(offset, true); yt.pauseVideo(); go(); }
-    else { curVideo = id; pending = go; yt.cueVideoById({ videoId: id, startSeconds: offset }); }
-  } else {
-    if (id && id !== curVideo) { curVideo = id; yt.cueVideoById({ videoId: id, startSeconds: offset }); }
-    go();
-  }
-}
-
-function renderList() {
-  const q = $("#search").value.trim().toLowerCase();
-  $("#list").innerHTML = "";
-  songs.filter(s => (s.title + " " + (s.artist || "") + " " + (s.tags || []).join(" ")).toLowerCase().includes(q))
-    .forEach(s => {
-      const li = document.createElement("li");
-      li.textContent = s.title + (s.artist ? " – " + s.artist : "");
-      li.className = location.hash.slice(1) === s.id ? "on" : "";
-      li.onclick = () => { location.hash = s.id; };
-      $("#list").append(li);
-    });
-}
-
-function route() {
-  if (!api) return;
-  const p = new URLSearchParams(location.search);
-  const hashId = decodeURIComponent(location.hash.slice(1));
-  const targetSong = hashId ? songs.find(x => x.id === hashId) : null;
-  const needsYt = Boolean(p.get("yt") || (targetSong && targetSong.yt));
-  if (needsYt && !ytLoaded) return;
-
-  if (p.get("src")) { const ks = p.get("src").split(","); setSources({ yt: ks.includes("yt"), mp3: ks.includes("mp3"), synth: ks.includes("synth") }, false); }
-  else if (p.get("mode")) { const m = p.get("mode"); setSources({ yt: m === "video", mp3: m === "audio", synth: m === "synth" }, false); }
-
-  if (p.get("gp") && !hashId) {
-    if (p.get("mp3") && $("#siteMp3")) $("#siteMp3").value = p.get("mp3");
-    loadSong({
-      title: p.get("title") || "練習曲目",
-      gp: p.get("gp"),
-      yt: p.get("yt") || "",
-      mp3: p.get("mp3") || "",
-      mp3Name: p.get("mp3") ? p.get("mp3").split("/").pop() : "",
-      offset: p.get("offset") || 0
-    });
-  } else if (hashId) {
-    const s = songs.find(x => x.id === hashId);
-    if (s) {
-      const overrideOffset = p.has("offset") ? Number(p.get("offset")) : s.offset;
-      loadSong({ ...s, offset: overrideOffset });
-    }
-  } else if (songs.length > 0 && !currentSongObj) {
-    location.hash = songs[0].id;
-  }
-  renderList();
-}
-window.addEventListener("hashchange", route);
-
-$("#play").onclick = () => {
-  ensureAudioContext();
-  applyVol();
-  if (isCountingIn) {
-    cancelCountIn();
-    return;
-  }
-  const isPlaying = api && api.playerState === 1;
-  if (!isPlaying && $("#countIn").checked) {
-    startWithCountIn();
-  } else {
-    api.playPause();
-  }
-};
-$("#met").onchange = e => { if (e.target.checked) { ensureAudioContext(); met.last = -1; } };
-$("#metStep").onchange = () => { met.last = -1; };
-["#srcYt", "#srcMp3", "#srcSynth"].forEach(id => $(id).onchange = () => setSources({ yt: $("#srcYt").checked, mp3: $("#srcMp3").checked, synth: $("#srcSynth").checked }));
-$("#stop").onclick = () => {
-  cancelCountIn();
-  document.body.classList.remove("is-playing");
-  api.stop(); stopTimer();
-  try { audioEl.pause(); audioEl.currentTime = offset; } catch (e) {}
-  try { yt.pauseVideo(); yt.seekTo(offset, true); } catch (e) {}
-};
-$("#speed").onchange = e => setSpeed(Number(e.target.value));
-$("#bpm").onchange = e => { const b = Number(e.target.value); if (b > 0) setSpeed(b / baseBpm); };
-$("#kit").onchange = e => {
-  curKit = Number(e.target.value);
-  if (api && api.score) { try { api.stop(); } catch (_) {} setKit(api.score); try { api.loadMidiForScore(); } catch (_) {} }
-};
-$("#vol").oninput = e => { curVol = Number(e.target.value) / 100; applyVol(); };
-$("#volM").oninput = e => { curMVol = Number(e.target.value) / 100; applyVol(); };
-$("#loop").onchange = e => { api.isLooping = e.target.checked; updateLoopBadge(); };
-
-function applyOffset(val) {
-  offset = Math.round((Number(val) || 0) * 100) / 100;
-  $("#offset").value = offset;
-  if (mode === "audio") audioEl.currentTime = offset;
-  else if (yt && yt.seekTo) yt.seekTo(offset, true);
-}
-window.nudgeOffset = delta => applyOffset(offset + delta);
-$("#offset").onchange = e => applyOffset(e.target.value);
-
-$("#tapSync").onclick = () => {
-  const nowSec = getMediaTime();
-  if (nowSec > 0) {
-    applyOffset(nowSec);
-    api.stop();
-    document.body.classList.remove("is-playing");
-    msg(`已將第 ${offset} 秒設為起始第一拍，請按播放確認對齊！`);
-  }
-};
-
-$("#zoom").onchange = e => { api.settings.display.scale = Number(e.target.value); api.updateSettings(); api.render(); };
-$("#layout").onchange = e => {
-  api.settings.display.layoutMode = e.target.value === "horizontal" ? alphaTab.LayoutMode.Horizontal : alphaTab.LayoutMode.Page;
-  api.settings.player.scrollMode = scrollModeOf($("#scrollMode").value);
-  updateScrollOffsets();
-  api.updateSettings(); api.render();
-};
-$("#track").onchange = e => { api.renderTracks([api.score.tracks[Number(e.target.value)]]); setTimeout(applyVol, 400); };
-$("#search").oninput = renderList;
-
-$("#previewStudent").onclick = () => {
-  const on = document.body.classList.toggle("student-mode");
-  if (on) {
-    const bar = document.createElement("div");
-    bar.id = "exitPreviewBar";
-    bar.style.cssText = "background:#222;color:#fff;padding:6px 14px;font-size:13px;display:flex;justify-content:space-between;align-items:center";
-    bar.innerHTML = `<span>👀 目前為<b>學生防呆視角預覽</b>（Offset 與側邊欄已隱藏鎖定）</span><button style="padding:3px 10px;font-size:12px" onclick="document.body.classList.remove('student-mode');this.parentElement.remove()">返回老師模式</button>`;
-    document.body.prepend(bar);
-  }
-};
-
-$("#openShare").onclick = () => {
-  const isLocal = !currentSongObj || typeof currentSongObj.gp !== "string" || String(currentSongObj.mp3 || "").startsWith("blob:");
-  if (isLocal) {
-    alert("目前載入的是你電腦裡的檔案，學生手機讀不到，所以不能做學生連結。\n\n請改用：\n1. 先把 GP 檔上傳到網站的 songs 資料夾\n2. 左邊「快速試用」填入「網站上的 GP 路徑」與 YouTube 網址\n3. 按「載入網站上的 GP」後，再按學生連結 / QR Code");
-    return;
-  }
-  const u = new URL(location.href);
-  u.searchParams.set("student", "1");
-  u.searchParams.set("offset", offset);
-  u.searchParams.delete("mode");
-  const ks = ["yt", "mp3", "synth"].filter(k => src[k]).join(",");
-  if (ks !== "yt,mp3,synth") u.searchParams.set("src", ks); else u.searchParams.delete("src");
-
-  const finalUrl = u.toString();
-  $("#shareUrlBox").value = finalUrl;
-  QRCode.toCanvas($("#qrCanvas"), finalUrl, { width: 220, margin: 1 }, err => {
-    if (err) console.error(err);
-  });
-  $("#shareModal").showModal();
-};
-$("#copyStudentUrl").onclick = () => {
-  navigator.clipboard.writeText($("#shareUrlBox").value).then(() => msg("已複製學生防呆連結！"));
-};
-$("#downloadQr").onclick = () => {
-  const link = document.createElement("a");
-  link.download = (currentSongObj?.id || "drum-practice") + "-qr.png";
-  link.href = $("#qrCanvas").toDataURL("image/png");
-  link.click();
-};
-
-function handleAudioFile(file) {
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  audioEl.src = url;
-  audioEl.load();
-  if (currentSongObj) {
-    currentSongObj.mp3 = url;
-    currentSongObj.mp3Name = "🎵 " + file.name;
-  }
-  $("#audioLabel").textContent = "🎵 " + file.name;
-  setSources({ mp3: true }, true);
-}
-$("#inlineMp3").onchange = e => handleAudioFile(e.target.files[0]);
-
-if (matchMedia("(max-width:800px), (max-height:500px)").matches) $("#zoom").value = "0.7";
-
-// ---- 拖曳調整影片 / 譜面比例 ----
-const isLandCompact = () => matchMedia("(orientation:landscape) and (max-height:500px)").matches;
-const isCompactView = () => matchMedia("(max-width:800px), (max-height:500px)").matches;
-const splitKey = () => isLandCompact() ? "split_land" : isCompactView() ? "split_port" : "split_desk";
-const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
-function applySplit(v) {
-  $("#top").style.width = ""; $("#vwrap").style.width = "";
-  if (v == null || isNaN(v)) return;
-  if (isLandCompact()) $("#top").style.width = v + "px";
-  else $("#vwrap").style.width = v + "px";
-}
-function splitFromPointer(e) {
-  if (isLandCompact()) {
-    const m = $("main").getBoundingClientRect();
-    return Math.max(140, Math.min(m.width - 180, e.clientX - m.left));
-  }
-  const t = $("#top").getBoundingClientRect();
-  const ctlH = isCompactView() ? $("#ctl").offsetHeight + 6 : 0;
-  const maxW = isCompactView() ? $("main").clientWidth - 16 : 960;
-  return Math.max(90, Math.min(maxW, (e.clientY - t.top - ctlH) * 16 / 9));
-}
-(function () {
-  const sp = $("#splitter"); let dragging = false, last = null, timer = null;
-  const rerender = () => { clearTimeout(timer); timer = setTimeout(() => { try { updateScrollOffsets(); api.render(); } catch (e) {} }, 150); };
-  sp.addEventListener("pointerdown", e => { dragging = true; sp.setPointerCapture(e.pointerId); sp.classList.add("on"); document.body.classList.add("dragging"); e.preventDefault(); });
-  sp.addEventListener("pointermove", e => { if (!dragging) return; last = splitFromPointer(e); applySplit(last); });
-  const end = () => { if (!dragging) return; dragging = false; sp.classList.remove("on"); document.body.classList.remove("dragging"); if (last != null) store.set(splitKey(), Math.round(last)); rerender(); };
-  sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end);
-  sp.addEventListener("dblclick", () => { store.set(splitKey(), null); applySplit(null); rerender(); });
-  const reapply = () => { const v = store.get(splitKey()); applySplit(v == null ? null : Number(v)); };
-  window.addEventListener("resize", reapply); window.addEventListener("orientationchange", reapply);
-  reapply();
-})();
-
-setupTouchRangeSelection();
-
-$("#bpr").onchange = e => { api.settings.display.barsPerRow = Number(e.target.value); api.updateSettings(); api.render(); };
-$("#scrollMode").onchange = e => { api.settings.player.scrollMode = scrollModeOf(e.target.value); api.updateSettings(); };
-const toRawGitHubUrl = p => {
-  if (!p) return "";
-  return p.replace(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\//i, "https://raw.githubusercontent.com/$1/$2/");
-};
-$("#goSite").onclick = () => {
-  const g = toRawGitHubUrl($("#siteGp").value.trim()), m = toRawGitHubUrl($("#siteMp3").value.trim()), u = $("#urlYt").value.trim();
-  if (!g) return msg("請填「網站上的 GP 路徑」");
-  const params = { gp: g, offset: $("#offTry").value || 0, title: g.split("/").pop().replace(/\.[^.]+$/, "") };
-  if (u) params.yt = u;
-  if (m) params.mp3 = m;
-  const q = new URLSearchParams(params);
-  location.href = location.pathname + "?" + q.toString();
-};
-$("#goTry").onclick = () => {
-  const f = $("#fileGp").files[0], u = $("#urlYt").value.trim(), mp3 = $("#fileMp3").files[0];
-  if (!f) return msg("請先選擇 GP 檔");
-  if (!api) createApi();
-  const r = new FileReader();
-  r.onload = () => {
-    const mp3Url = mp3 ? URL.createObjectURL(mp3) : "";
-    loadSong({
-      title: f.name.replace(/\.[^.]+$/, ""),
-      gp: new Uint8Array(r.result),
-      yt: u,
-      mp3: mp3Url,
-      mp3Name: mp3 ? "🎵 " + mp3.name : "",
-      offset: $("#offTry").value
-    });
-  };
-  r.readAsArrayBuffer(f);
-};
-
-fetch("songs.json").then(r => r.json()).then(j => { songs = j; renderList(); route(); })
-  .catch(() => msg("讀不到 songs.json（請用網站或本機伺服器開啟，不能直接雙擊 index.html）"));
-</script>
-</body>
-</html>
+      onError: e =>
