@@ -185,6 +185,7 @@ body.dragging{user-select:none;-webkit-user-select:none}
     <hr>
     <p style="font-size:12px;color:#166534;margin:6px 0">② 要給學生用：先把 GP 檔上傳到網站的 songs 資料夾，再填路徑（YouTube 網址選填，沒填則自動用譜面鼓聲播放），載入後按「學生連結 / QR Code」。</p>
     <label>網站上的 GP 路徑</label><input id="siteGp" placeholder="songs/HandClap.gp">
+    <label>網站上的 MP3/WAV 路徑（選填）</label><input id="siteMp3" placeholder="songs/HandClap.mp3">
     <p><button class="success" id="goSite" style="width:100%">載入網站上的 GP（可做學生連結）</button></p>
   </details>
 </aside>
@@ -250,8 +251,8 @@ body.dragging{user-select:none;-webkit-user-select:none}
           <div class="adv-row">
             <span style="color:#555">發聲：</span>
             <label><input type="checkbox" id="srcYt" checked> 影片</label>
-            <label><input type="checkbox" id="srcMp3"> MP3</label>
-            <label><input type="checkbox" id="srcSynth"> 譜面鼓聲</label>
+            <label><input type="checkbox" id="srcMp3" checked> MP3</label>
+            <label><input type="checkbox" id="srcSynth" checked> 譜面鼓聲</label>
             <label>鼓組
               <select id="kit"><option value="0">標準</option><option value="8">Room</option><option value="16" selected>Power</option></select>
             </label>
@@ -293,7 +294,7 @@ body.dragging{user-select:none;-webkit-user-select:none}
           </div>
 
           <div id="hint">
-            <span style="float:right;color:#999;font-size:11px">介面 v7.4</span>
+            <span style="float:right;color:#999;font-size:11px">介面 v7.6</span>
             點擊樂譜可跳轉；電腦拖曳或開啟「觸控框選」後手指拖曳可選取循環小節；播放時僅保留核心四鍵以放大譜面。
           </div>
         </div>
@@ -343,7 +344,7 @@ let mode = "video", lastGp = null, ac = null, currentSongObj = null;
 let countInTimer = null, isCountingIn = false;
 let loopStartBar = null, loopEndBar = null, touchSelectMode = false;
 
-const src = { yt: true, mp3: false, synth: false };
+const src = { yt: true, mp3: true, synth: true };
 const met = { last: -1 };
 const audioEl = $("#htmlAudio");
 
@@ -429,14 +430,46 @@ function startWithCountIn() {
   countInTimer = setInterval(runBeat, beatMs);
 }
 
-// ---- 多來源同步 ----
-const slaves = () => { const l = []; if (mode !== "video" && src.yt) l.push("yt"); if (mode !== "audio" && src.mp3) l.push("audio"); return l; };
+// ---- 多來源同步（支援 YT影片 + MP3檔 + 譜面鼓聲 同時發聲） ----
+const hasYtLoaded = () => Boolean(currentSongObj && ytId(currentSongObj.yt));
+const hasMp3Loaded = () => Boolean(audioEl && (audioEl.getAttribute("src") || audioEl.currentSrc));
+const slaves = () => {
+  const l = [];
+  if (mode !== "video" && src.yt && hasYtLoaded()) l.push("yt");
+  if (mode !== "audio" && src.mp3 && hasMp3Loaded()) l.push("audio");
+  return l;
+};
 const sTime = n => n === "yt" ? ((yt && yt.getCurrentTime) ? yt.getCurrentTime() : 0) : audioEl.currentTime;
-const sSeek = (n, t) => { t = Math.max(0, t); try { n === "yt" ? yt.seekTo(t, true) : (audioEl.currentTime = t); } catch (e) {} };
-const sPlay = n => { try { n === "yt" ? yt.playVideo() : audioEl.play().catch(() => {}); } catch (e) {} };
-const sPause = n => { try { n === "yt" ? yt.pauseVideo() : audioEl.pause(); } catch (e) {} };
-const sRate = (n, r) => { try { n === "yt" ? yt.setPlaybackRate(r) : (audioEl.playbackRate = r); } catch (e) {} };
-function slavesStart(t) { slaves().forEach(n => { sSeek(n, t); sRate(n, curRate); sPlay(n); }); }
+const sSeek = (n, t) => {
+  t = Math.max(0, t);
+  try {
+    if (n === "yt") { if (yt && yt.seekTo) yt.seekTo(t, true); }
+    else safeSetAudioTime(t);
+  } catch (e) {}
+};
+const sPlay = n => {
+  try {
+    if (n === "yt") { if (yt && yt.playVideo) yt.playVideo(); }
+    else if (hasMp3Loaded()) {
+      audioEl.play().then(() => msg("")).catch(err => msg("音檔播放失敗：" + (err && err.message ? err.message : "請確認音檔格式")));
+    }
+  } catch (e) {}
+};
+const sPause = n => {
+  try {
+    if (n === "yt") { if (yt && yt.pauseVideo) yt.pauseVideo(); }
+    else audioEl.pause();
+  } catch (e) {}
+};
+const sRate = (n, r) => {
+  try {
+    if (n === "yt") { if (yt && yt.setPlaybackRate) yt.setPlaybackRate(r); }
+    else (audioEl.playbackRate = r);
+  } catch (e) {}
+};
+function slavesStart(t) {
+  slaves().forEach(n => { sSeek(n, t); sRate(n, curRate); sPlay(n); });
+}
 function slavesPause() { slaves().forEach(sPause); }
 let lastDrift = 0;
 function slavesDrift(t) {
@@ -488,7 +521,7 @@ const startTimer = () => {
   timer = setInterval(() => {
     if (api && api.player && api.player.output) api.player.output.updatePosition(pos());
     if (slaves().length) slavesDrift(getMediaTime());
-    if (mode === "audio" && audioEl.duration) {
+    if (hasMp3Loaded() && audioEl.duration) {
       $("#audioProgress").value = (audioEl.currentTime / audioEl.duration) * 100;
       $("#audioTime").textContent = `${fmtTime(audioEl.currentTime)} / ${fmtTime(audioEl.duration)}`;
     }
@@ -520,7 +553,12 @@ $("#audioProgress").oninput = e => {
   if (!audioEl.duration) return;
   const sec = (Number(e.target.value) / 100) * audioEl.duration;
   audioEl.currentTime = sec;
-  api.player.output.updatePosition(pos());
+  const ms = Math.max(0, (sec - offset) * 1000);
+  if (mode === "synth") {
+    try { api.timePosition = ms; } catch (_) {}
+  } else if (api && api.player && api.player.output) {
+    api.player.output.updatePosition(ms);
+  }
 };
 
 function patchScoreSvg(root) {
@@ -911,8 +949,14 @@ function createApi() {
   }
   if (!isExternal) {
     api.playerStateChanged.on(e => {
-      if (e.state === 1) slavesStart(api.timePosition / 1000 + offset);
-      else { slavesPause(); if (e.stopped) slaves().forEach(n => sSeek(n, offset)); }
+      if (e.state === 1) {
+        slavesStart(api.timePosition / 1000 + offset);
+        if (slaves().length) startTimer();
+      } else {
+        slavesPause();
+        stopTimer();
+        if (e.stopped) slaves().forEach(n => sSeek(n, offset));
+      }
     });
     api.playerPositionChanged.on(e => {
       const t = e.currentTime / 1000 + offset;
@@ -1007,15 +1051,35 @@ function waitDuration(f, n) { (yt.getDuration() > 0 || n > 30) ? f() : setTimeou
 
 function updateMediaUI() {
   const ytDiv = $("#yt"), audioBox = $("#audioBox");
-  if (src.yt) { ytDiv.style.display = "block"; audioBox.classList.remove("show"); $("#vwrap").style.opacity = 1; }
-  else if (src.mp3) { ytDiv.style.display = "none"; audioBox.classList.add("show"); }
-  else { ytDiv.style.display = "block"; audioBox.classList.remove("show"); $("#vwrap").style.opacity = 0.35; }
+  const showYt = src.yt && hasYtLoaded();
+  const showMp3 = src.mp3 && (hasMp3Loaded() || !showYt);
+  if (showYt) {
+    ytDiv.style.display = "block";
+    audioBox.classList.remove("show");
+    $("#vwrap").style.opacity = 1;
+  } else if (showMp3) {
+    ytDiv.style.display = "none";
+    audioBox.classList.add("show");
+    $("#vwrap").style.opacity = 1;
+  } else {
+    ytDiv.style.display = "block";
+    audioBox.classList.remove("show");
+    $("#vwrap").style.opacity = 0.35;
+  }
 }
+function computePrimaryMode() {
+  if (src.synth) return "synth";
+  if (src.mp3 && hasMp3Loaded()) return "audio";
+  if (src.yt && hasYtLoaded()) return "video";
+  if (src.mp3) return "audio";
+  return "synth";
+}
+
 function setSources(o, reload = true) {
   Object.assign(src, o);
   if (!src.yt && !src.mp3 && !src.synth) src.synth = true;
   $("#srcYt").checked = src.yt; $("#srcMp3").checked = src.mp3; $("#srcSynth").checked = src.synth;
-  const m = src.synth ? "synth" : src.mp3 ? "audio" : "video";
+  const m = computePrimaryMode();
   const changed = m !== mode;
   cancelCountIn();
   stopTimer();
@@ -1044,20 +1108,20 @@ function loadSong(s) {
   offset = Number(s.offset) || 0; $("#offset").value = offset;
   lastGp = s.gp;
 
-  const hasYt = Boolean(ytId(s.yt));
-  const hasMp3 = Boolean(s.mp3);
-  if (!hasYt && hasMp3 && !src.mp3) {
-    setSources({ yt: false, mp3: true, synth: false }, false);
-  } else if (!hasYt && !hasMp3 && mode !== "synth") {
-    setSources({ yt: false, mp3: false, synth: true }, false);
-  }
-  updateMediaUI();
-
   if (s.mp3) {
     audioEl.src = s.mp3;
     audioEl.load();
     $("#audioLabel").textContent = s.mp3Name || s.title || "音檔已載入";
+  } else {
+    audioEl.removeAttribute("src");
+    audioEl.load();
+    $("#audioLabel").textContent = "MP3 / WAV 音檔播放模式";
+    $("#audioTime").textContent = "00:00 / 00:00";
+    $("#audioProgress").value = 0;
   }
+
+  setSources({}, false);
+  updateMediaUI();
 
   const id = ytId(s.yt), go = () => api.load(copyGp());
   if (mode === "video" && id) {
@@ -1095,11 +1159,13 @@ function route() {
   else if (p.get("mode")) { const m = p.get("mode"); setSources({ yt: m === "video", mp3: m === "audio", synth: m === "synth" }, false); }
 
   if (p.get("gp") && !hashId) {
+    if (p.get("mp3") && $("#siteMp3")) $("#siteMp3").value = p.get("mp3");
     loadSong({
       title: p.get("title") || "練習曲目",
       gp: p.get("gp"),
       yt: p.get("yt") || "",
       mp3: p.get("mp3") || "",
+      mp3Name: p.get("mp3") ? p.get("mp3").split("/").pop() : "",
       offset: p.get("offset") || 0
     });
   } else if (hashId) {
@@ -1200,7 +1266,7 @@ $("#openShare").onclick = () => {
   u.searchParams.set("offset", offset);
   u.searchParams.delete("mode");
   const ks = ["yt", "mp3", "synth"].filter(k => src[k]).join(",");
-  if (ks !== "yt") u.searchParams.set("src", ks); else u.searchParams.delete("src");
+  if (ks !== "yt,mp3,synth") u.searchParams.set("src", ks); else u.searchParams.delete("src");
 
   const finalUrl = u.toString();
   $("#shareUrlBox").value = finalUrl;
@@ -1224,8 +1290,12 @@ function handleAudioFile(file) {
   const url = URL.createObjectURL(file);
   audioEl.src = url;
   audioEl.load();
+  if (currentSongObj) {
+    currentSongObj.mp3 = url;
+    currentSongObj.mp3Name = "🎵 " + file.name;
+  }
   $("#audioLabel").textContent = "🎵 " + file.name;
-  setSources({ yt: false, mp3: true, synth: false }, true);
+  setSources({ mp3: true }, true);
 }
 $("#inlineMp3").onchange = e => handleAudioFile(e.target.files[0]);
 
@@ -1270,11 +1340,11 @@ setupTouchRangeSelection();
 $("#bpr").onchange = e => { api.settings.display.barsPerRow = Number(e.target.value); api.updateSettings(); api.render(); };
 $("#scrollMode").onchange = e => { api.settings.player.scrollMode = scrollModeOf(e.target.value); api.updateSettings(); };
 $("#goSite").onclick = () => {
-  const g = $("#siteGp").value.trim(), u = $("#urlYt").value.trim();
+  const g = $("#siteGp").value.trim(), m = $("#siteMp3").value.trim(), u = $("#urlYt").value.trim();
   if (!g) return msg("請填「網站上的 GP 路徑」");
   const params = { gp: g, offset: $("#offTry").value || 0, title: g.split("/").pop().replace(/\.[^.]+$/, "") };
   if (u) params.yt = u;
-  else params.src = "synth";
+  if (m) params.mp3 = m;
   const q = new URLSearchParams(params);
   location.href = location.pathname + "?" + q.toString();
 };
@@ -1285,12 +1355,10 @@ $("#goTry").onclick = () => {
   const r = new FileReader();
   r.onload = () => {
     const mp3Url = mp3 ? URL.createObjectURL(mp3) : "";
-    if (mp3) setSources({ yt: false, mp3: true, synth: false }, false);
-    else if (!u) setSources({ yt: false, mp3: false, synth: true }, false);
     loadSong({
       title: f.name.replace(/\.[^.]+$/, ""),
       gp: new Uint8Array(r.result),
-      yt: mp3 ? "" : u,
+      yt: u,
       mp3: mp3Url,
       mp3Name: mp3 ? "🎵 " + mp3.name : "",
       offset: $("#offTry").value
