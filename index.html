@@ -294,7 +294,7 @@ body.dragging{user-select:none;-webkit-user-select:none}
           </div>
 
           <div id="hint">
-            <span style="float:right;color:#999;font-size:11px">介面 v7.6</span>
+            <span style="float:right;color:#999;font-size:11px">介面 v7.7</span>
             點擊樂譜可跳轉；電腦拖曳或開啟「觸控框選」後手指拖曳可選取循環小節；播放時僅保留核心四鍵以放大譜面。
           </div>
         </div>
@@ -432,7 +432,12 @@ function startWithCountIn() {
 
 // ---- 多來源同步（支援 YT影片 + MP3檔 + 譜面鼓聲 同時發聲） ----
 const hasYtLoaded = () => Boolean(currentSongObj && ytId(currentSongObj.yt));
-const hasMp3Loaded = () => Boolean(audioEl && (audioEl.getAttribute("src") || audioEl.currentSrc));
+const hasMp3Loaded = () => Boolean(
+  audioEl &&
+  (audioEl.getAttribute("src") || audioEl.currentSrc) &&
+  !audioEl.error &&
+  audioEl.networkState !== HTMLMediaElement.NETWORK_NO_SOURCE
+);
 const slaves = () => {
   const l = [];
   if (mode !== "video" && src.yt && hasYtLoaded()) l.push("yt");
@@ -450,8 +455,8 @@ const sSeek = (n, t) => {
 const sPlay = n => {
   try {
     if (n === "yt") { if (yt && yt.playVideo) yt.playVideo(); }
-    else if (hasMp3Loaded()) {
-      audioEl.play().then(() => msg("")).catch(err => msg("音檔播放失敗：" + (err && err.message ? err.message : "請確認音檔格式")));
+    else if (hasMp3Loaded() && audioEl.readyState >= 1) {
+      audioEl.play().catch(() => {});
     }
   } catch (e) {}
 };
@@ -498,9 +503,12 @@ const handler = {
   },
   play() {
     if (mode === "audio") {
-      if (!audioEl.src) { msg("請先選擇或載入 MP3 / WAV 音檔"); return; }
+      if (!hasMp3Loaded()) {
+        if (audioEl.error) msg("音檔無法解碼或路徑無效，已改用譜面鼓聲播放");
+        return;
+      }
       if (offset > 0 && audioEl.currentTime < offset) safeSetAudioTime(offset);
-      audioEl.play().then(() => msg("")).catch(err => msg("音檔播放失敗：" + (err && err.message ? err.message : "請確認音檔可正常播放")));
+      audioEl.play().catch(() => {});
     } else {
       if (getMediaTime() < offset && yt && yt.seekTo) yt.seekTo(offset, true);
       if (yt && yt.playVideo) yt.playVideo();
@@ -538,10 +546,10 @@ function safeSetAudioTime(sec) {
 }
 
 audioEl.onerror = () => {
+  const srcVal = audioEl.getAttribute("src") || "";
+  if (!srcVal) return;
   const errCode = audioEl.error ? audioEl.error.code : 0;
-  if (mode === "audio" || src.mp3) {
-    msg(`音檔載入或解碼失敗（錯誤碼 ${errCode}），請確認檔案格式或重新選擇音檔`);
-  }
+  msg(`音檔載入失敗（${srcVal}，錯誤碼 ${errCode}）：請確認 GitHub/網站上是否真的有這個檔案`);
 };
 audioEl.onloadedmetadata = () => {
   if (audioEl.duration) {
@@ -1071,7 +1079,6 @@ function computePrimaryMode() {
   if (src.synth) return "synth";
   if (src.mp3 && hasMp3Loaded()) return "audio";
   if (src.yt && hasYtLoaded()) return "video";
-  if (src.mp3) return "audio";
   return "synth";
 }
 
@@ -1339,8 +1346,12 @@ setupTouchRangeSelection();
 
 $("#bpr").onchange = e => { api.settings.display.barsPerRow = Number(e.target.value); api.updateSettings(); api.render(); };
 $("#scrollMode").onchange = e => { api.settings.player.scrollMode = scrollModeOf(e.target.value); api.updateSettings(); };
+const toRawGitHubUrl = p => {
+  if (!p) return "";
+  return p.replace(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\//i, "https://raw.githubusercontent.com/$1/$2/");
+};
 $("#goSite").onclick = () => {
-  const g = $("#siteGp").value.trim(), m = $("#siteMp3").value.trim(), u = $("#urlYt").value.trim();
+  const g = toRawGitHubUrl($("#siteGp").value.trim()), m = toRawGitHubUrl($("#siteMp3").value.trim()), u = $("#urlYt").value.trim();
   if (!g) return msg("請填「網站上的 GP 路徑」");
   const params = { gp: g, offset: $("#offTry").value || 0, title: g.split("/").pop().replace(/\.[^.]+$/, "") };
   if (u) params.yt = u;
