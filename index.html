@@ -293,7 +293,7 @@ body.dragging{user-select:none;-webkit-user-select:none}
           </div>
 
           <div id="hint">
-            <span style="float:right;color:#999;font-size:11px">介面 v7.3</span>
+            <span style="float:right;color:#999;font-size:11px">介面 v7.4</span>
             點擊樂譜可跳轉；電腦拖曳或開啟「觸控框選」後手指拖曳可選取循環小節；播放時僅保留核心四鍵以放大譜面。
           </div>
         </div>
@@ -459,17 +459,19 @@ const handler = {
   },
   seekTo(ms) {
     const target = Math.max(0, ms / 1000 + offset);
-    if (mode === "audio") audioEl.currentTime = target;
+    if (mode === "audio") safeSetAudioTime(target);
     else if (yt && yt.seekTo) yt.seekTo(target, true);
     slaves().forEach(n => sSeek(n, target));
   },
   play() {
-    if (getMediaTime() < offset) {
-      if (mode === "audio") audioEl.currentTime = offset;
-      else yt.seekTo(offset, true);
+    if (mode === "audio") {
+      if (!audioEl.src) { msg("請先選擇或載入 MP3 / WAV 音檔"); return; }
+      if (offset > 0 && audioEl.currentTime < offset) safeSetAudioTime(offset);
+      audioEl.play().then(() => msg("")).catch(err => msg("音檔播放失敗：" + (err && err.message ? err.message : "請確認音檔可正常播放")));
+    } else {
+      if (getMediaTime() < offset && yt && yt.seekTo) yt.seekTo(offset, true);
+      if (yt && yt.playVideo) yt.playVideo();
     }
-    if (mode === "audio") audioEl.play().catch(() => msg("音檔播放失敗，請先載入音檔"));
-    else yt.playVideo();
     startTimer();
     slavesStart(getMediaTime());
   },
@@ -494,6 +496,25 @@ const startTimer = () => {
 };
 const stopTimer = () => { clearInterval(timer); timer = null; if (scrollAnimRaf) { cancelAnimationFrame(scrollAnimRaf); scrollAnimRaf = null; } };
 
+function safeSetAudioTime(sec) {
+  const t = Math.max(0, Number(sec) || 0);
+  try {
+    if (audioEl.readyState >= 1) audioEl.currentTime = t;
+    else audioEl.addEventListener("loadedmetadata", () => { try { audioEl.currentTime = t; } catch (_) {} }, { once: true });
+  } catch (_) {}
+}
+
+audioEl.onerror = () => {
+  const errCode = audioEl.error ? audioEl.error.code : 0;
+  if (mode === "audio" || src.mp3) {
+    msg(`音檔載入或解碼失敗（錯誤碼 ${errCode}），請確認檔案格式或重新選擇音檔`);
+  }
+};
+audioEl.onloadedmetadata = () => {
+  if (audioEl.duration) {
+    $("#audioTime").textContent = `${fmtTime(audioEl.currentTime)} / ${fmtTime(audioEl.duration)}`;
+  }
+};
 audioEl.onended = () => { if (mode === "audio") { stopTimer(); api.stop(); } };
 $("#audioProgress").oninput = e => {
   if (!audioEl.duration) return;
@@ -1034,6 +1055,7 @@ function loadSong(s) {
 
   if (s.mp3) {
     audioEl.src = s.mp3;
+    audioEl.load();
     $("#audioLabel").textContent = s.mp3Name || s.title || "音檔已載入";
   }
 
@@ -1201,8 +1223,9 @@ function handleAudioFile(file) {
   if (!file) return;
   const url = URL.createObjectURL(file);
   audioEl.src = url;
+  audioEl.load();
   $("#audioLabel").textContent = "🎵 " + file.name;
-  setSources({ yt: false, mp3: true }, true);
+  setSources({ yt: false, mp3: true, synth: false }, true);
 }
 $("#inlineMp3").onchange = e => handleAudioFile(e.target.files[0]);
 
@@ -1258,15 +1281,16 @@ $("#goSite").onclick = () => {
 $("#goTry").onclick = () => {
   const f = $("#fileGp").files[0], u = $("#urlYt").value.trim(), mp3 = $("#fileMp3").files[0];
   if (!f) return msg("請先選擇 GP 檔");
+  if (!api) createApi();
   const r = new FileReader();
   r.onload = () => {
     const mp3Url = mp3 ? URL.createObjectURL(mp3) : "";
-    if (!u && mp3) setSources({ yt: false, mp3: true, synth: false }, false);
-    else if (!u && !mp3) setSources({ yt: false, mp3: false, synth: true }, false);
+    if (mp3) setSources({ yt: false, mp3: true, synth: false }, false);
+    else if (!u) setSources({ yt: false, mp3: false, synth: true }, false);
     loadSong({
       title: f.name.replace(/\.[^.]+$/, ""),
       gp: new Uint8Array(r.result),
-      yt: u,
+      yt: mp3 ? "" : u,
       mp3: mp3Url,
       mp3Name: mp3 ? "🎵 " + mp3.name : "",
       offset: $("#offTry").value
